@@ -4,6 +4,12 @@ All notable changes in this fork are documented here.
 
 This fork tracks upstream releases and uses the `-ua` suffix for fork-specific releases.
 
+## [1.9.0-ua.2] - 2026-12-26
+
+### Fixed
+
+- Prevented numeric Prowlarr indexer IDs from matching direct Newznab indexers by their configured row number, which could apply the wrong proxy and User-Agent.
+
 ## [1.9.0-ua.1] - 2026-12-26
 
 ### Changed

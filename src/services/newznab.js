@@ -550,28 +550,27 @@ function filterUsableConfigs(configs = [], { requireEnabled = true, requireApiKe
   });
 }
 
-// Shared helper: build the list of identifiers a lookup can match against.
-// Includes the numeric/slug forms (id, ordinal) so callers passing either the
-// dedupeKey/slug OR the raw NEWZNAB_*_NN id/ordinal still resolve correctly.
+// Shared helper: build unambiguous identifiers for a configured Direct Newznab
+// indexer. Numeric IDs are deliberately excluded because they collide with
+// Prowlarr's independently assigned indexer IDs.
 function buildIndexerLookupCandidates(config) {
   return [
     config.dedupeKey,
     config.slug,
     config.displayName,
     config.name,
-    config.id,
-    String(config.ordinal),
   ]
     .filter(Boolean)
-    .map((value) => String(value).toLowerCase());
+    .map((value) => String(value).trim().toLowerCase())
+    .filter((value) => value && !/^\d+$/.test(value));
 }
 
 /**
  * Resolve the configured search User-Agent for a given indexer identifier.
- * The identifier can be a slug/dedupeKey (preferred), a display name, the
- * numeric NEWZNAB id ("01"), or the ordinal (1). If no matching indexer is
- * found or it has no per-indexer override, returns the global default
- * (which honours USER_AGENT_SEARCH from the WebUI when set).
+ * The identifier can be a slug/dedupeKey or a non-numeric display name. Numeric
+ * IDs are ignored because they are ambiguous with indexer IDs from managers.
+ * If no matching indexer is found or it has no per-indexer override, returns
+ * the global default (which honours USER_AGENT_SEARCH from the WebUI when set).
  */
 function getSearchUserAgentForIndexer(identifier) {
   const fallback = getDefaultSearchUserAgent();
@@ -618,8 +617,9 @@ function getDownloadUserAgentForIndexer(identifier) {
 
 /**
  * Resolve the configured proxy URL for a Direct Newznab indexer identifier.
- * Same lookup semantics as the UA resolvers — accepts slug/dedupeKey, display
- * name, name, numeric id, or ordinal.
+ * Same lookup semantics as the UA resolvers — accepts slug/dedupeKey or a
+ * non-numeric display name. Numeric IDs are ignored because they are ambiguous
+ * with Prowlarr's independently assigned indexer IDs.
  *
  * Returns a MATCHED-SIGNAL:
  *   - a string (possibly '') when an indexer matches the identifier — '' means

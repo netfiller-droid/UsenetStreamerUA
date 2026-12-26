@@ -47,6 +47,28 @@ test('an indexer without a proxy does not inherit the manager proxy', () => with
   },
 ).finally(() => indexer.reloadConfig()));
 
+test('numeric manager indexer IDs do not match direct indexer settings', () => withEnv(
+  {
+    ...ENV,
+    INDEXER_MANAGER: 'prowlarr',
+    INDEXER_MANAGER_PROXY: 'http://manager-vpn.test:8888',
+    USER_AGENT_DOWNLOAD: 'GlobalDownload/1.0',
+  },
+  () => {
+    indexer.reloadConfig();
+    const managerRoute = {
+      proxy: 'http://manager-vpn.test:8888',
+      userAgent: 'GlobalDownload/1.0',
+    };
+    for (const indexerId of ['1', '2']) {
+      assert.deepStrictEqual(
+        resolveDownloadRoute({ indexerId, downloadUrl: `http://prowlarr:9696/${indexerId}/download` }),
+        managerRoute,
+      );
+    }
+  },
+).finally(() => indexer.reloadConfig()));
+
 test('a grab without an indexer id goes through the proxy, redirects included', async () => {
   const seen = [];
   const proxy = await listen((req, res) => {
