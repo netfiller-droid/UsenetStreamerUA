@@ -4,6 +4,12 @@ All notable changes in this fork are documented here.
 
 This fork tracks upstream releases and uses the `-ua` suffix for fork-specific releases.
 
+## [1.9.0-ua.3] - 2026-12-26
+
+### Fixed
+
+- Apply the configured global search User-Agent to Prowlarr and NZBHydra manager requests, including Prowlarr's search-page fallback.
+
 ## [1.9.0-ua.2] - 2026-12-26
 
 ### Fixed
