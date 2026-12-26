@@ -35,6 +35,62 @@ test('the route follows the indexer id, then the host of the link', () => withEn
   assert.strictEqual(resolveDownloadRoute({ downloadUrl: 'https://notproxied.test/1' }).proxy, '');
 }));
 
+test('same-named indexers use the download URL to select the right User-Agent', () => withEnv({
+  NEWZNAB_ENDPOINT_01: 'https://alpha.example.test',
+  NEWZNAB_API_KEY_01: 'a',
+  NEWZNAB_NAME_01: 'Shared Indexer',
+  NEWZNAB_DOWNLOAD_UA_01: 'Downloader-A/1',
+  NEWZNAB_ENDPOINT_02: 'https://beta.example.test',
+  NEWZNAB_API_KEY_02: 'b',
+  NEWZNAB_NAME_02: 'Shared Indexer',
+  NEWZNAB_DOWNLOAD_UA_02: 'Downloader-B/1',
+  USER_AGENT_DOWNLOAD: 'GlobalDownloader/1',
+}, () => {
+  assert.strictEqual(
+    resolveDownloadRoute({
+      indexerId: 'shared-indexer',
+      downloadUrl: 'https://beta.example.test/nzb',
+    }).userAgent,
+    'Downloader-B/1',
+  );
+}));
+
+test('an unusable per-indexer download User-Agent falls back to the global value', () => withEnv({
+  ...ENV,
+  NEWZNAB_DOWNLOAD_UA_01: '🚀',
+  USER_AGENT_DOWNLOAD: 'GlobalDownloader/1',
+}, () => {
+  assert.strictEqual(
+    resolveDownloadRoute({
+      indexerId: 'proxied-one',
+      downloadUrl: 'https://api.proxied.test/nzb',
+    }).userAgent,
+    'GlobalDownloader/1',
+  );
+}));
+
+test('ambiguous indexer identity falls back to global, then built-in download User-Agent', async () => {
+  const sharedRows = {
+    NEWZNAB_ENDPOINT_01: 'https://same.example.test',
+    NEWZNAB_API_KEY_01: 'a',
+    NEWZNAB_NAME_01: 'Shared Indexer',
+    NEWZNAB_DOWNLOAD_UA_01: 'Downloader-A/1',
+    NEWZNAB_ENDPOINT_02: 'https://same.example.test',
+    NEWZNAB_API_KEY_02: 'b',
+    NEWZNAB_NAME_02: 'Shared Indexer',
+    NEWZNAB_DOWNLOAD_UA_02: 'Downloader-B/1',
+  };
+  const grab = { indexerId: 'shared-indexer', downloadUrl: 'https://same.example.test/nzb' };
+
+  await withEnv({ ...sharedRows, USER_AGENT_DOWNLOAD: 'GlobalDownloader/1' }, () => {
+    assert.strictEqual(resolveDownloadRoute(grab).userAgent, 'GlobalDownloader/1');
+    assert.strictEqual(resolveDownloadRoute({ downloadUrl: grab.downloadUrl }).userAgent, 'GlobalDownloader/1');
+  });
+  await withEnv({ ...sharedRows, USER_AGENT_DOWNLOAD: '' }, () => {
+    assert.strictEqual(resolveDownloadRoute(grab).userAgent, 'SABnzbd/5.2.0');
+  });
+});
+
 test('an indexer without a proxy does not inherit the manager proxy', () => withEnv(
   { ...ENV, INDEXER_MANAGER: 'prowlarr', INDEXER_MANAGER_PROXY: 'http://manager-vpn.test:8888' },
   () => {
@@ -79,6 +135,7 @@ test('a grab without an indexer id goes through the proxy, redirects included', 
     }
     res.end('<nzb/>');
   });
+
   const uploads = [];
   const dav = await listen((req, res) => {
     let body = '';
@@ -119,4 +176,47 @@ test('a grab without an indexer id goes through the proxy, redirects included', 
     dav.server.closeAllConnections();
     nzbdav.reloadConfig();
   }
+});
+
+test('manager NZB grabs send the global or built-in download User-Agent on the wire', async (t) => {
+  const seen = [];
+  const server = await listen((req, res) => {
+    if (req.method === 'GET' && req.url === '/nzb') {
+      seen.push(req.headers['user-agent']);
+      res.end('<nzb/>');
+      return;
+    }
+    if (req.method === 'POST' && req.url.startsWith('/api')) {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ status: true, nzo_ids: ['job-1'] }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => {
+    server.server.close();
+    server.server.closeAllConnections?.();
+  });
+  const baseUrl = `http://127.0.0.1:${server.port}`;
+
+  const queueGrab = async (downloadUserAgent) => withEnv({
+    ...ENV,
+    INDEXER_MANAGER: 'prowlarr',
+    INDEXER_MANAGER_URL: baseUrl,
+    NZBDAV_URL: baseUrl,
+    NZBDAV_API_KEY: 'dav-key',
+    USER_AGENT_DOWNLOAD: downloadUserAgent,
+  }, async () => {
+    nzbdav.reloadConfig();
+    await nzbdav.addNzbToNzbdav({
+      downloadUrl: `${baseUrl}/nzb`,
+      indexerId: '1',
+      category: 'movies',
+      jobLabel: 'Some.Movie',
+    });
+  });
+
+  await queueGrab('GlobalDownload/1');
+  await queueGrab('');
+  assert.deepStrictEqual(seen, ['GlobalDownload/1', 'SABnzbd/5.2.0']);
 });

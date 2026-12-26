@@ -4,6 +4,13 @@ All notable changes in this fork are documented here.
 
 This fork tracks upstream releases and uses the `-ua` suffix for fork-specific releases.
 
+## [1.9.0-ua.4] - 2026-12-26
+
+### Fixed
+
+- Sanitize per-indexer User-Agent overrides before sending them, falling back when an override is unusable.
+- Resolve duplicate direct-indexer download User-Agents from the NZB URL, and fall back to the global or built-in value when the source remains ambiguous.
+
 ## [1.9.0-ua.3] - 2026-12-26
 
 ### Fixed

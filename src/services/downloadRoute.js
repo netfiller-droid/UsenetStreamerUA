@@ -2,7 +2,12 @@
 // Every NZB download must use this, so none can bypass the indexer's proxy.
 
 const axios = require('axios');
-const { getDownloadUserAgentForIndexer, getProxyForIndexer, findIndexerIdByUrl } = require('./newznab');
+const {
+  getDownloadUserAgentForIndexer,
+  getDownloadUserAgentForUrl,
+  getProxyForIndexer,
+  findIndexerIdByUrl,
+} = require('./newznab');
 const { getManagerProxy } = require('./indexer');
 const { proxiedGet } = require('../utils/proxyAgent');
 
@@ -15,13 +20,16 @@ const { proxiedGet } = require('../utils/proxyAgent');
  * @returns {{proxy: string, userAgent: string}} proxy is '' for a direct connection.
  */
 function resolveDownloadRoute({ indexerId = null, downloadUrl }) {
-  const identifier = String(indexerId ?? '').trim() || findIndexerIdByUrl(downloadUrl);
+  const explicitIdentifier = String(indexerId ?? '').trim();
+  const identifier = explicitIdentifier || findIndexerIdByUrl(downloadUrl);
   // null = no direct indexer matches, so the link came from the indexer manager.
   // '' = this indexer has no proxy, and must not inherit the manager's.
   const rowProxy = getProxyForIndexer(identifier);
   return {
     proxy: (rowProxy === null ? getManagerProxy() : rowProxy) || '',
-    userAgent: getDownloadUserAgentForIndexer(identifier),
+    userAgent: explicitIdentifier
+      ? getDownloadUserAgentForIndexer(explicitIdentifier, downloadUrl)
+      : getDownloadUserAgentForUrl(downloadUrl),
   };
 }
 

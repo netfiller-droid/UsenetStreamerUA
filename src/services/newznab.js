@@ -1,7 +1,11 @@
 const axios = require('axios');
 const { parseStringPromise: parseXmlString } = require('xml2js');
 const { stripTrailingSlashes } = require('../utils/config');
-const { getDefaultSearchUserAgent, getDefaultDownloadUserAgent } = require('../utils/userAgent');
+const {
+  getDefaultSearchUserAgent,
+  getDefaultDownloadUserAgent,
+  sanitizeUserAgent,
+} = require('../utils/userAgent');
 const { buildProxyAgents } = require('../utils/proxyAgent');
 
 const MAX_NEWZNAB_INDEXERS = 20;
@@ -487,8 +491,8 @@ function buildIndexerConfig(source, idx, { includeEmpty = false } = {}) {
   const isPaid = parseBoolean(paidRaw, false);
   const paidLimitRaw = source[`NEWZNAB_PAID_LIMIT_${key}`];
   const paidLimit = isPaid ? parsePaidLimit(paidLimitRaw, 6) : null;
-  const searchUserAgent = toTrimmedString(source[`NEWZNAB_SEARCH_UA_${key}`]);
-  const downloadUserAgent = toTrimmedString(source[`NEWZNAB_DOWNLOAD_UA_${key}`]);
+  const searchUserAgent = sanitizeUserAgent(source[`NEWZNAB_SEARCH_UA_${key}`]);
+  const downloadUserAgent = sanitizeUserAgent(source[`NEWZNAB_DOWNLOAD_UA_${key}`]);
   // Per-indexer proxy URL (blank => direct). Intentionally NOT part of
   // hasAnyValue below: a proxy alone must not materialize a phantom indexer.
   const proxy = toTrimmedString(source[`NEWZNAB_PROXY_${key}`]);
@@ -596,19 +600,20 @@ function getSearchUserAgentForIndexer(identifier) {
  * Same lookup semantics as getSearchUserAgentForIndexer() but for the
  * download UA (honours USER_AGENT_DOWNLOAD from the WebUI when set).
  */
-function getDownloadUserAgentForIndexer(identifier) {
+function getDownloadUserAgentForIndexer(identifier, downloadUrl = null) {
   const fallback = getDefaultDownloadUserAgent();
   if (!identifier) return fallback;
   const target = String(identifier).trim().toLowerCase();
   if (!target) return fallback;
   try {
     const configs = buildIndexerConfigs(process.env, { includeEmpty: false });
-    for (const config of configs) {
-      const candidates = buildIndexerLookupCandidates(config);
-      if (candidates.includes(target) && config.downloadUserAgent) {
-        return config.downloadUserAgent;
-      }
+    const matches = configs.filter((config) => buildIndexerLookupCandidates(config).includes(target));
+    let config = matches.length === 1 ? matches[0] : null;
+    if (matches.length > 1) {
+      const urlMatches = getIndexerConfigsMatchingUrl(downloadUrl, matches);
+      if (urlMatches.length === 1) config = urlMatches[0];
     }
+    return config?.downloadUserAgent || fallback;
   } catch (_) {
     // ignore — fall back to default
   }
@@ -655,19 +660,34 @@ const bareHost = (url) => {
   }
 };
 
+function getIndexerConfigsMatchingUrl(downloadUrl, configs) {
+  const host = bareHost(downloadUrl);
+  if (!host) return [];
+  return configs.filter((config) => {
+    const indexerHost = bareHost(config.endpoint);
+    return indexerHost && (host === indexerHost || host.endsWith(`.${indexerHost}`));
+  });
+}
+
+function getDownloadUserAgentForUrl(downloadUrl) {
+  const fallback = getDefaultDownloadUserAgent();
+  try {
+    const configs = buildIndexerConfigs(process.env, { includeEmpty: false });
+    const matches = getIndexerConfigsMatchingUrl(downloadUrl, configs);
+    return matches.length === 1 ? (matches[0].downloadUserAgent || fallback) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
 /**
  * Find the Direct Newznab indexer a download link belongs to by its host, for
  * callers that only have the URL. Returns the dedupeKey, or null when no
  * indexer serves that host (a manager link, for example).
  */
 function findIndexerIdByUrl(downloadUrl) {
-  const host = bareHost(downloadUrl);
-  if (!host) return null;
   const configs = buildIndexerConfigs(process.env, { includeEmpty: false });
-  const matches = configs.filter((config) => {
-    const indexerHost = bareHost(config.endpoint);
-    return indexerHost && (host === indexerHost || host.endsWith(`.${indexerHost}`));
-  });
+  const matches = getIndexerConfigsMatchingUrl(downloadUrl, configs);
   // Two entries can share a host. Prefer one with a proxy, so that a doubtful
   // link is never fetched directly.
   return (matches.find((config) => config.proxy) || matches[0])?.dedupeKey || null;
@@ -1207,6 +1227,7 @@ module.exports = {
   getNewznabConfigsFromValues,
   filterUsableConfigs,
   getDownloadUserAgentForIndexer,
+  getDownloadUserAgentForUrl,
   getSearchUserAgentForIndexer,
   getProxyForIndexer,
   findIndexerIdByUrl,
