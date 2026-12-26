@@ -15,9 +15,11 @@ function feed(titles, base, id) {
 
 async function useManager(t, manager, handle, run, env = {}) {
   const requests = [];
+  const userAgents = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     requests.push(`${req.method} ${url.pathname}`);
+    userAgents.push({ path: url.pathname, userAgent: req.headers['user-agent'] });
     const [status, body] = handle(url, `http://127.0.0.1:${server.address().port}`) || [404, ''];
     res.statusCode = status;
     res.end(typeof body === 'string' ? body : JSON.stringify(body));
@@ -27,7 +29,7 @@ async function useManager(t, manager, handle, run, env = {}) {
   const url = `http://127.0.0.1:${server.address().port}`;
   await withEnv({ INDEXER_MANAGER: manager, INDEXER_MANAGER_URL: url, INDEXER_MANAGER_API_KEY: 'key', ...env }, async () => {
     indexer.reloadConfig();
-    await run({ requests, url, server });
+    await run({ requests, userAgents, url, server });
   });
   indexer.reloadConfig();
 }
@@ -51,7 +53,7 @@ test('Prowlarr is asked indexer by indexer, and keeps all details', async (t) =>
       assert.deepStrictEqual(['t', 'tvdbid', 'q', 'limit', 'apikey'].map((name) => url.searchParams.get(name)), ['tvsearch', '7', '2026 12 16', '1000', 'key']);
     }
     return prowlarr(url, base);
-  }, async ({ requests, url }) => {
+  }, async ({ requests, userAgents, url }) => {
     const { results, errors } = await indexer.executeIndexerPlan(PLAN);
     assert.deepStrictEqual(errors, []);
     assert.deepStrictEqual(results.map((r) => [r.title, r.indexer, r.indexerId, r.size, (r.indexerLanguages || []).map((l) => l.trim()).join()]), [
@@ -62,7 +64,8 @@ test('Prowlarr is asked indexer by indexer, and keeps all details', async (t) =>
     // The list of indexers is asked for once.
     await indexer.executeIndexerPlan(PLAN);
     assert.strictEqual(requests.filter((request) => request.endsWith('/api/v1/indexer')).length, 1);
-  });
+    assert.ok(userAgents.every(({ userAgent }) => userAgent === 'CustomSearch/1.0'));
+  }, { USER_AGENT_SEARCH: 'CustomSearch/1.0' });
 });
 
 test('configured and selected Prowlarr indexers are respected', async (t) => {
@@ -83,9 +86,13 @@ test('an indexer that fails does not take the others with it', async (t) => {
 });
 
 test('without a list of indexers the search page of Prowlarr is used', async (t) => {
-  await useManager(t, 'prowlarr', (url) => (url.pathname === '/api/v1/search' ? [200, [{ title: 'page' }]] : [500, '']), async () => {
+  await useManager(t, 'prowlarr', (url) => (url.pathname === '/api/v1/search' ? [200, [{ title: 'page' }]] : [500, '']), async ({ userAgents }) => {
     assert.deepStrictEqual(await indexer.executeIndexerPlan(PLAN), { results: [{ title: 'page' }], errors: [] });
-  });
+    assert.deepStrictEqual(userAgents.map(({ path, userAgent }) => [path, userAgent]), [
+      ['/api/v1/indexer', 'CustomSearch/1.0'],
+      ['/api/v1/search', 'CustomSearch/1.0'],
+    ]);
+  }, { USER_AGENT_SEARCH: 'CustomSearch/1.0' });
 });
 
 test('a manager that is gone is an error', async (t) => {
@@ -103,13 +110,14 @@ test('NZBHydra lists its indexers and searches the selected ones', async (t) => 
     if (url.pathname === '/api/stats/indexers') return [200, [{ indexer: 'Geek', state: 'ENABLED' }, { indexer: 'Rest', state: 'DISABLED_SYSTEM_TEMPORARY' }, { indexer: 'Off', state: 'DISABLED_USER' }]];
     asked = url.searchParams.get('indexers');
     return [200, { channel: { item: [] } }];
-  }, async () => {
+  }, async ({ userAgents }) => {
     assert.deepStrictEqual((await indexer.listManagerIndexers()).map(({ id }) => id), ['Geek', 'Rest']);
     await indexer.executeIndexerPlan(PLAN, ['Geek', 'Rest']);
     assert.strictEqual(asked, 'Geek,Rest');
     await indexer.executeIndexerPlan(PLAN);
     assert.strictEqual(asked, 'Configured');
-  }, { INDEXER_MANAGER_INDEXERS: 'Configured' });
+    assert.ok(userAgents.every(({ userAgent }) => userAgent === 'CustomSearch/1.0'));
+  }, { INDEXER_MANAGER_INDEXERS: 'Configured', USER_AGENT_SEARCH: 'CustomSearch/1.0' });
 });
 
 test('the search page of Prowlarr is asked for the same indexers', async (t) => {

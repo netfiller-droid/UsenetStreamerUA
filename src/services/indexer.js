@@ -3,6 +3,7 @@ const axios = require('axios');
 const { getPublishMetadataFromResult, areReleasesWithinDays } = require('../utils/publishInfo');
 const { buildProxyAgents } = require('../utils/proxyAgent');
 const { fetchIndexerResults } = require('./newznab');
+const { getDefaultSearchUserAgent } = require('../utils/userAgent');
 
 // Configuration (runtime reloadable)
 let INDEXER_MANAGER = 'prowlarr';
@@ -72,6 +73,7 @@ async function fetchManagerIndexers() {
   const request = {
     timeout: 5000,
     proxy: false,
+    headers: { 'User-Agent': getDefaultSearchUserAgent() },
     ...(buildProxyAgents(INDEXER_MANAGER_PROXY, INDEXER_MANAGER_BASE_URL) || {}),
   };
   if (isUsingNzbhydra()) {
@@ -81,7 +83,7 @@ async function fetchManagerIndexers() {
     return data.filter((entry) => entry.state !== 'DISABLED_USER').map(({ indexer }) => ({ id: indexer, name: indexer }));
   }
   const { data } = await axios.get(`${INDEXER_MANAGER_BASE_URL}/api/v1/indexer`, {
-    ...request, headers: { 'X-Api-Key': INDEXER_MANAGER_API_KEY },
+    ...request, headers: { ...request.headers, 'X-Api-Key': INDEXER_MANAGER_API_KEY },
   });
   return data
     .filter((entry) => entry.enable && entry.protocol === 'usenet')
@@ -185,7 +187,7 @@ async function executeProwlarrPageSearch(plan, indexerIds = null) {
   const fullUrl = serializedParams ? `${requestUrl}?${serializedParams}` : requestUrl;
   console.log('[PROWLARR] Requesting search', { url: fullUrl });
   const response = await axios.get(fullUrl, {
-    headers: { 'X-Api-Key': INDEXER_MANAGER_API_KEY },
+    headers: { 'X-Api-Key': INDEXER_MANAGER_API_KEY, 'User-Agent': getDefaultSearchUserAgent() },
     timeout: 60000,
     proxy: false,
     ...(buildProxyAgents(INDEXER_MANAGER_PROXY, fullUrl) || {}),
@@ -475,6 +477,7 @@ async function executeNzbhydraSearch(plan, indexerNames = null) {
   const url = `${INDEXER_MANAGER_BASE_URL}/api`;
   const response = await axios.get(url, {
     params,
+    headers: { 'User-Agent': getDefaultSearchUserAgent() },
     timeout: 60000,
     proxy: false,
     ...(buildProxyAgents(INDEXER_MANAGER_PROXY, url) || {}),
