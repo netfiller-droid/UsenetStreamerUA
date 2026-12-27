@@ -4,6 +4,12 @@ All notable changes in this fork are documented here.
 
 This fork tracks upstream releases and uses the `-ua` suffix for fork-specific releases.
 
+## [1.9.2-ua.1] - 2026-12-27
+
+### Fixed
+
+- Adopt upstream `v1.9.2` NZB-link detection to distinguish actual NZB download URLs from indexer detail pages, while retaining the fork's User-Agent and indexer-routing fixes.
+
 ## [1.9.1-ua.1] - 2026-12-27
 
 ### Changed
