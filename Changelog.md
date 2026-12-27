@@ -4,6 +4,12 @@ All notable changes in this fork are documented here.
 
 This fork tracks upstream releases and uses the `-ua` suffix for fork-specific releases.
 
+## [1.9.1-ua.1] - 2026-12-27
+
+### Changed
+
+- Synced with upstream `v1.9.1`, retaining the fork's User-Agent overrides and indexer-routing fixes.
+
 ## [1.9.0-ua.4] - 2026-12-26
 
 ### Fixed
